@@ -1,6 +1,44 @@
 // Canvas 2D 离屏静态层缓存与局部恢复辅助：
 // 基于标准离屏 <canvas> 缓存静态背景，严格遵循抖音游戏容器 2D 能力边界。
 
+// 先在独立图层绘制，再按路径保留交集，避免擦掉主画布上的其他内容。
+let mask;
+export function createMaskedLayer(width, height) {
+  const layer = createLayerCache();
+  layer.resize(width, height, 2);
+  const { canvas, ctx } = layer;
+  if (!mask) mask = createLayerCache();
+  mask.resize(Math.max(width, mask.width), Math.max(height, mask.height), 2);
+  return function paint(target, x, y, draw, path) {
+    ctx.save();
+    ctx.setTransform(2, 0, 0, 2, -2 * x, -2 * y);
+    ctx.clearRect(x, y, width, height);
+    draw(ctx);
+    ctx.restore();
+
+    // 嵌套的果汁和水珠绘制均已结束，此时可复用同一张遮罩。
+    const m = mask.ctx;
+    m.save();
+    m.setTransform(2, 0, 0, 2, -2 * x, -2 * y);
+    m.clearRect(x, y, width, height);
+    m.fillStyle = '#fff';
+    path(m);
+    m.fill();
+    m.setTransform(1, 0, 0, 1, 0, 0);
+    m.globalCompositeOperation = 'source-in';
+    m.drawImage(canvas, 0, 0);
+    m.restore();
+    target.drawImage(mask.canvas, 0, 0, canvas.width, canvas.height, x, y, width, height);
+  };
+}
+
+export function clearLayer(canvas) {
+  const ctx = canvas.getContext('2d');
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  return ctx;
+}
+
 export function createLayerCache() {
   const canvas = document.createElement('canvas');
   const ctx = canvas.getContext('2d');

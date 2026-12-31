@@ -1,3 +1,5 @@
+import {createMaskedLayer} from './layer-cache.js';
+let paintFilm,paintBead;
 // Fresh peach: gravity-driven clear juice on a convex fruit photographed from oblique front view.
 const FX_PI=Math.PI;
 const fxClamp=(v,a,b)=>Math.max(a,Math.min(b,v));
@@ -125,15 +127,18 @@ function refractFilm(c,texture,raw,center,widths,stage,magnify=.56){
  }
  const rect=fxRect(stage);
  // Reuse real pixel texture, mildly squeezed in the source and shifted in the
- // destination to imitate transparent refraction. A clip avoids opaque stickers.
+ // destination to imitate transparent refraction. A ribbon mask confines the refraction.
  const sx=fxClamp((lx-rect.x)/rect.w*texture.width,0,texture.width),
        sy=fxClamp((ly-rect.y)/rect.h*texture.height,0,texture.height),
        ex=fxClamp((rx-rect.x)/rect.w*texture.width,sx,texture.width),
        ey=fxClamp((ry-rect.y)/rect.h*texture.height,sy,texture.height);
  const sw=ex-sx,sh=ey-sy;
  if(sw<1||sh<1||R-L<1||B-T<1)return;
- c.save();ribbon(c,center,widths);c.clip();c.globalAlpha*=magnify;
- c.drawImage(texture,sx+sw*.012,sy+sh*.012,sw*.976,sh*.976,L+.48,T+.24,R-L,B-T);c.restore()
+ c.save();c.globalAlpha*=magnify;
+ paintFilm(c,-160,-260,layer=>{
+  layer.drawImage(texture,sx+sw*.012,sy+sh*.012,sw*.976,sh*.976,L+.48,T+.24,R-L,B-T);
+ },layer=>ribbon(layer,center,widths));
+ c.restore()
 }
 function drawFilm(c,raw,stage,texture,volume,opacity,id,aged=false){
  if(raw.length<2||Math.hypot(raw[raw.length-1].x-raw[0].x,raw[raw.length-1].y-raw[0].y)<.1)return;
@@ -178,8 +183,11 @@ function bead(c,p,raw,r,shape=1,alpha=1,texture=null,stage={},angle=0){
   const rect=fxRect(stage),iw=texture.width,ih=texture.height,ix=(raw.x-rect.x)/rect.w*iw,iy=(raw.y-rect.y)/rect.h*ih;
   const rx=r*iw/rect.w*.68,ry=r*ih/rect.h*.68;
   if(ix-rx>=0&&iy-ry>=0&&ix+rx<=iw&&iy+ry<=ih){
-   c.save();c.beginPath();c.ellipse(0,0,r,r,0,0,2*FX_PI);c.clip();c.globalAlpha*=.87;
-   c.drawImage(texture,ix-rx,iy-ry,rx*2,ry*2,-r,-r,2*r,2*r);c.restore()
+   c.save();c.globalAlpha*=.87;
+   paintBead(c,-12,-12,layer=>{
+    layer.drawImage(texture,ix-rx,iy-ry,rx*2,ry*2,-r,-r,2*r,2*r);
+   },layer=>{layer.beginPath();layer.ellipse(0,0,r,r,0,0,2*FX_PI)});
+   c.restore()
   }
  }
  fxEllipse(c,0,0,r,r,fxGradient(c,-r*.28,-r*.40,r*1.57,[
@@ -219,13 +227,20 @@ function hanging(c,edge,mass,t,floor,stage){
 function newBody(mass,delay,order){
  return {mass,d:0,v:order===0?21:order===1?57:83,boost:order===0?0:order===1?52:88,delay,live:false,dead:false}
 }
-function addStain(stains,e,time){
+function addStain(stains,e){
  if(e.wet<=1)return;
- stains.push({path:e.path,d:e.wet,volume:e.volume,born:time,id:e.id});if(stains.length>4)stains.shift()
+ stains.push({path:e.path,d:e.wet,volume:e.volume,born:performance.now(),id:e.id});if(stains.length>4)stains.shift()
 }
 export function createFoodFX(){
- let serial=0,heavy=0,time=0,leaks=[],stains=[],drops=[],splashes=[],mergeCount=0,fallCount=0,landingCount=0;
- function reset(){serial=heavy=time=mergeCount=fallCount=landingCount=0;leaks=[];stains=[];drops=[];splashes=[]}
+ let paintJuice;
+ function prepareLayers(){
+  if(paintJuice)return;
+  paintJuice=createMaskedLayer(320,290);
+  paintFilm=createMaskedLayer(320,290);
+  paintBead=createMaskedLayer(24,24);
+ }
+ let serial=0,heavy=0,leaks=[],stains=[],drops=[],splashes=[],mergeCount=0,fallCount=0,landingCount=0;
+ function reset(){serial=heavy=mergeCount=fallCount=landingCount=0;leaks=[];stains=[];drops=[];splashes=[]}
  function impact(hit){
   if(hit.kind==='finger')return false;
   heavy++;const id=++serial,source=fxSource(hit),path=pathFrom(source,id,hit),
@@ -239,14 +254,14 @@ export function createFoodFX(){
    else active[active.length-1].mass=Math.min(1.8,active[active.length-1].mass+volume*.21);
    old.volume=Math.min(1.75,old.volume+.16);return true
   }
-  if(leaks.length>=3)addStain(stains,leaks.shift(),time);
+  if(leaks.length>=3)addStain(stains,leaks.shift());
   leaks.push({id,source,path,volume,age:0,gather:.10,slide:path.len/115,hang:.29,
    bodies:[newBody(volume*.53,.10,0),newBody(volume*.29,.34,1),newBody(volume*.18,.58,2)],
    wet:0,hanging:null,spawned:false,finished:false,fade:0,merges:0});
   return true
  }
  function update(dt,stage={}){
-  dt=fxClamp(dt||0,0,.10);time+=dt;const landed=[];
+  dt=fxClamp(dt||0,0,.10);const landed=[];
   // Small fixed substeps keep merging and neck detachment deterministic even
   // when the phone misses a render frame.
   const steps=Math.max(1,Math.ceil(dt/(1/90))),dT=dt/steps;
@@ -298,19 +313,24 @@ export function createFoodFX(){
     }
    }
   }
-  leaks=leaks.filter(e=>{if(!e.finished||e.fade<.54)return true;addStain(stains,e,time);return false});
+  leaks=leaks.filter(e=>{if(!e.finished||e.fade<.54)return true;addStain(stains,e);return false});
   drops=drops.filter(d=>!d.dead&&d.age<1.8);
   splashes.forEach(p=>p.age+=dt);splashes=splashes.filter(p=>p.age<3.2);
   return landed
  }
- function renderOnBun(c,stage={},texture){
-  if(!leaks.length&&!stains.length)return;
-  c.save();c.beginPath();const l=FX_CONTOURS;
+ function peachPath(c,stage){
+  c.beginPath();const l=FX_CONTOURS;
   let p=fxWarp({x:l[0][1],y:l[0][0]},stage);c.moveTo(p.x,p.y);
   for(const row of l){p=fxWarp({x:row[1],y:row[0]},stage);c.lineTo(p.x,p.y)}
   for(let i=l.length-1;i>=0;i--){p=fxWarp({x:l[i][2],y:l[i][0]},stage);c.lineTo(p.x,p.y)}
-  c.closePath();c.clip();
-  for(const e of stains)drawFilm(c,section(e.path,e.d),stage,texture,e.volume,.28+.26*Math.exp(-(time-e.born)*.19),e.id,true);
+  c.closePath();
+ }
+ function renderOnBun(target,stage={},texture){
+  if(!leaks.length&&!stains.length)return;
+  paintJuice(target,-160,-260,c=>paintLiquid(c,stage,texture),c=>peachPath(c,stage));
+ }
+ function paintLiquid(c,stage,texture){
+  for(const e of stains)drawFilm(c,section(e.path,e.d),stage,texture,e.volume,.28+.26*Math.exp(-(performance.now()-e.born)*.00019),e.id,true);
   for(const e of leaks){
    const qualityTexture=e===leaks[leaks.length-1]?texture:null;
    const origin=fxWarp(e.source,stage),gather=fxClamp(e.age/.12,0,1),fade=e.finished?fxClamp(1-e.fade/.72,.24,1):1;
@@ -338,7 +358,6 @@ export function createFoodFX(){
    }
    c.restore()
   }
-  c.restore()
  }
  function renderDrips(c,stage={}){
   for(const e of leaks)if(e.hanging){
@@ -362,7 +381,9 @@ export function createFoodFX(){
    c.restore()
   }
  }
- return {reset,impact,update,renderOnBun,renderDrips,
+ return {prepareLayers,reset,impact,update,renderOnBun,renderDrips,
+  settling:()=>splashes.length>0,
+  fading:()=>stains.some(e=>performance.now()-e.born<22000),
   active:()=>!!(leaks.length||drops.length||splashes.some(p=>p.age<.33)),
   inspect:()=>({leaks:leaks.map(e=>({age:e.age,gather:e.gather,slide:e.slide,hang:e.hang,spawned:e.spawned,wet:e.wet,bodies:e.bodies.filter(b=>!b.dead).length,hanging:!!e.hanging,merges:e.merges})),drops:drops.length,splashes:splashes.length,stains:stains.length,merges:mergeCount,falls:fallCount,landings:landingCount})
  }

@@ -29,7 +29,10 @@ document.body.appendChild(canvas);
 const view = { dpr: 0, scale: 1, ox: 0, oy: 0 };
 
 function applyCanvasSize() {
-  const nextDpr = Math.min(window.devicePixelRatio || 1, 1.05, Math.sqrt(450000 / Math.max(1, window.innerWidth * window.innerHeight)));
+  // 高清手机按 2 倍绘制，同时限制主画布与同尺寸背景缓存的占用。
+  const nextDpr = Math.min(window.devicePixelRatio || 1, 2,
+    2048 / Math.max(1, window.innerWidth, window.innerHeight),
+    Math.sqrt(1400000 / Math.max(1, window.innerWidth * window.innerHeight)));
   const nextW = Math.max(1, Math.round(window.innerWidth * nextDpr));
   const nextH = Math.max(1, Math.round(window.innerHeight * nextDpr));
   if (view.dpr === nextDpr && canvas.width === nextW && canvas.height === nextH) return false;
@@ -197,7 +200,7 @@ function render() {
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
   ctx.font = '28px ' + font;
-  ctx.fillText(loadFailed ? '详情加载失败，点此重试' : '正在加载详情…', (box.left + box.right) / 2, box.bottom - MIN_HIT / 2);
+  ctx.fillText(loadFailed ? '详情加载失败 · 点按重试' : '正在加载详情', (box.left + box.right) / 2, box.bottom - MIN_HIT / 2);
 }
 
 // 首个场景画出来、点按接好、有地方放按钮时调用 ready，只调一次

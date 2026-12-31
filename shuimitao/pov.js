@@ -26,8 +26,7 @@ const pov_META = {
     // The photographic asset is the gripped soft-cloth accessory handle.
     // Anchor is the actual cotton socket; trails are animated separately.
     anchor:[.086,.133], base:[.944,.934], axis:[.038,.075],
-    aspect:760/507, cross:.67, cock:-.88, ready:153, side:92,
-    hold:.055, overshoot:4.8, fallbackDuration:.64,
+    scale:2, cross:.88, fallbackDuration:.64,
   }
 };
 const pov_clamp01=n=>Math.max(0,Math.min(1,n));
@@ -39,64 +38,26 @@ function pov_quadratic(a,b,c,t){const q=1-t;return q*q*a+2*q*t*b+t*t*c;}
 function pov_normal(x,y){const l=Math.hypot(x,y)||1;return [x/l,y/l,l]}
 function pov_timing(hit,cfg,m){return {impact:Math.max(.035, Number(hit.impact)||.13),duration:Math.max((Number(hit.impact)||.13)+.08,Number(cfg?.duration??cfg?.[hit.kind]?.duration)||m.fallbackDuration)}}
 
-// The cotton-strip accessory has an explicit lift / winding arc / forward
-// stroke / short contact / two decaying return arcs. Its wrist motion is
-// intentionally readable at mobile frame rates rather than a 1-frame snap.
-function pov_tasselPoseAt(hit,cfg,W,H,age,m,impact,duration){
-  const x=hit.x,y=hit.y,ex=W+135,ey=H+137;
-  const [ux,uy,distance]=pov_normal(ex-x,ey-y),nx=-uy,ny=ux;
-  const baseAngle=Math.atan2(uy,ux);
-  const farX=W+178,farY=H+142;
-  let qx=x,qy=y,turn=0,depth=0;
-  const setPose=(along,side)=>{qx=x+ux*along+nx*side;qy=y+uy*along+ny*side;};
-  if(age<impact){
-    const a=age/impact;
-    if(a<.21){
-      // Rise into the near part of the camera first, grip still angled low.
-      const q=pov_easeOut(a/.21);
-      const tx=x+ux*177+nx*14,ty=y+uy*177+ny*14;
-      qx=pov_lerp(farX,tx,q);qy=pov_lerp(farY,ty,q);
-      turn=pov_lerp(.20,.06,q);depth=pov_lerp(.88,.54,q);
-    }else if(a<.55){
-      // Draw the hand around and up in a clearly visible curved wind-up.
-      const q=pov_smooth((a-.21)/.34);
-      setPose(pov_quadratic(177,183,131,q),pov_lerp(14,-88,q));
-      turn=pov_lerp(.06,m.cock,q);depth=pov_lerp(.54,.34,q);
-    }else{
-      // Let the wrist accelerate around the final arc into the click point.
-      const q=Math.pow((a-.55)/.45,1.62);
-      setPose(pov_quadratic(131,65,0,q),pov_quadratic(-88,-46,0,q));
-      turn=m.cock*(1-q);depth=.34*(1-q);
-    }
-  }else{
-    const a=age-impact;
-    if(a<m.hold){
-      const q=a/m.hold,f=Math.sin(q*Math.PI);
-      setPose(-m.overshoot*f,5*f);turn=.16*f;depth=-.024*f;
-    }else{
-      const t=pov_clamp01((a-m.hold)/Math.max(.02,duration-impact-m.hold));
-      const elapsed=a-m.hold;
-      // Two gentle damped wrist arcs before it leaves the camera. A late
-      // accelerated exit keeps the flexible tail motion visibly in frame.
-      const returnArc=26*Math.sin(elapsed*2*Math.PI/.126)
-        * Math.exp(-elapsed*5.5)*Math.min(1,elapsed/.025)
-        * (1-pov_smooth(pov_clamp01((t-.70)/.30)));
-      const roll=.34*Math.sin(elapsed*2*Math.PI/.126)
-        * Math.exp(-elapsed*4.7)*Math.min(1,elapsed/.02);
-      if(t<.70){
-        const q=pov_smooth(t/.70);
-        setPose(112*q,-30*q+returnArc);
-      }else{
-        const q=pov_easeIn((t-.70)/.30);
-        const nearX=x+ux*112-nx*30,nearY=y+uy*112-ny*30;
-        qx=pov_lerp(nearX,farX,q)+nx*returnArc;
-        qy=pov_lerp(nearY,farY,q)+ny*returnArc;
-      }
-      turn=roll;depth=.85*t;
-    }
-  }
-  return {qx,qy,angle:baseAngle+turn,length:distance*(1+depth*.19),
-          crossRatio:m.cross*(1+depth*.17),m};
+// 等长短节沿切线累积。中心带命中时保持一条小弧，按同一弧长反推握柄位置。
+const linkCount=20,clothLength=192;
+const bend=s=>.32*Math.sin(2*Math.PI*s);
+let reach=0;
+for(let i=0;i<linkCount;i++)reach+=Math.cos(bend((i+.5)/linkCount))*clothLength/linkCount;
+const ramp=t=>pov_smooth(pov_clamp01(t));
+
+function pov_tasselPoseAt(hit,W,H,age,m,impact,duration){
+  const a=age-impact;
+  // 靠右的落点让腕部更接近竖直，避免握柄没入工具栏。
+  const axis=Math.acos(Math.max(.05,Math.min(.54,(250-hit.x)/(reach*m.scale))));
+  const lift=ramp(age/(impact*.4)),snap=ramp(-a/.116);
+  const pull=ramp((a-.044)/.225),exit=pov_easeIn(ramp((a-.255)/(duration-impact-.255)));
+  const recoil=Math.max(0,a);
+  const spring=Math.exp(-14*recoil)*Math.sin(42*recoil);
+  const x=hit.x+reach*Math.cos(axis)+(snap*39-13*spring+pull*60)/m.scale;
+  const y=hit.y+reach*Math.sin(axis)-snap*96+12*spring+pull*24;
+  const angle=axis+.66*snap-.34*Math.sin(snap*Math.PI)-.24*spring+.28*Math.sin(pull*Math.PI);
+  return {qx:pov_lerp(W+230,x,lift*(1-exit)),qy:pov_lerp(H+230,y,lift*(1-exit)),
+          angle,axis,length:590+55*snap+35*pull,crossRatio:m.cross,m};
 }
 
 // An offscreen shoulder/camera exit is intentionally >100 logical px beyond
@@ -106,7 +67,7 @@ function pov_tasselPoseAt(hit,cfg,W,H,age,m,impact,duration){
 function pov_poseAt(hit,cfg,W,H,age=hit.age) {
   const m=pov_META[hit.kind]; if(!m||age<0)return null;
   const {impact,duration}=pov_timing(hit,cfg,m);if(age>=duration)return null;
-  if(hit.kind==='tassel')return pov_tasselPoseAt(hit,cfg,W,H,age,m,impact,duration);
+  if(hit.kind==='tassel')return pov_tasselPoseAt(hit,W,H,age,m,impact,duration);
   const x=hit.x,y=hit.y,ex=W+135,ey=H+137;
   const [ux,uy,distance]=pov_normal(ex-x,ey-y),vx=-uy,vy=ux;
   const farX=W+178,farY=H+142;
@@ -197,23 +158,39 @@ function pov_contactShadow(c,hit,p,impact){
   c.fillStyle=g;c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.fill();c.restore();
 }
 
-// Soft cloth accessory: the hand and wooden grip are photographic, while the
-// five independent cotton tails are projected with delayed and damped curves.
-// No frame-global physics state is needed, so this remains deterministic at
-// 30/60fps and on an interrupted animation.
+// 各条带的长度、弯折方向和传播时间略有差别，避免末端排成直线。
 const pov_tasselCloth=[
-  {fan:-36,length:.91,width:6.1,delay:.034,contactAlong:4,light:'#e5c397',mid:'#b99163',dark:'#8c6844'},
-  {fan:-18,length:1.04,width:5.7,delay:.014,contactAlong:-3,light:'#f0dfbd',mid:'#c9ae81',dark:'#a68762'},
-  {fan:0,length:1,width:6.5,delay:0,contactAlong:0,light:'#f0dcb0',mid:'#c6a16d',dark:'#9c7748'},
-  {fan:20,length:1.02,width:5.8,delay:.017,contactAlong:-2,light:'#f5e2be',mid:'#d1b68a',dark:'#ac9068'},
-  {fan:36,length:.94,width:6.2,delay:.039,contactAlong:5,light:'#e0c293',mid:'#bc9867',dark:'#906942'},
+  {fan:-.24,length:172,width:10,delay:.023,light:'#ffd698',mid:'#c08849',dark:'#74401d'},
+  {fan:.22,length:183,width:10,delay:.017,light:'#ffe3af',mid:'#c3945b',dark:'#87542b'},
+  {fan:-.11,length:202,width:9,delay:.009,light:'#fff1cf',mid:'#d5b27a',dark:'#986437'},
+  {fan:.10,length:210,width:9,delay:.013,light:'#ffde9e',mid:'#c9904b',dark:'#855025'},
+  {fan:0,length:clothLength,width:11,delay:0,light:'#fff0cc',mid:'#dbb678',dark:'#916035'}
 ];
-function pov_tasselHandle(p){
-  // The stage contact landmark belongs to the cloth tips, NOT to the grip.
-  const u=Math.cos(p.angle),v=Math.sin(p.angle),n=118;
-  return {p:{...p,qx:p.qx+u*n,qy:p.qy+v*n,length:Math.max(90,p.length-n)},
-          u,v,n};
+
+function tasselPoints(p,q,elapsed){
+  let x=p.qx,y=p.qy;
+  const points=[{x,y}],step=q.length/linkCount;
+  const a=elapsed-q.delay;
+  for(let i=0;i<linkCount;i++){
+    const s=(i+.5)/linkCount;
+    // 手腕先动，弯折波在约 85ms 内传到自由端。落下时先拉直，再沿桃面反弹。
+    const t=a+(.085+q.delay*.4)*(1-s);
+    const wind=.86*ramp(-t/.064)-3.05*ramp((-t-.067)/.096);
+    const bounce=Math.max(0,a-.042*(1-s));
+    const kick=-.48*Math.exp(-bounce*11)*Math.sin(bounce*(43+q.fan*17));
+    const release=Math.max(0,a-.057-.098*s);
+    // 回收时带根先被牵走，末端沿原方向滞留，最后才卷回。
+    const follow=ramp(release/.098)*(.32+.46*s)+.52*Math.sin(release*35)*Math.exp(-release*9)
+      -.98*ramp((release-.127)/.105)+.62*s*ramp((release-.177)/.096);
+    const twist=q.fan*(.32+1.13*s+1.48*Math.sin(6.1*s+q.fan*7-13*a));
+    const angle=p.axis+wind+kick+follow+twist+bend(s);
+    x-=step*Math.cos(angle);
+    y-=step*Math.sin(angle);
+    points.push({x,y});
+  }
+  return points;
 }
+
 function pov_ribbon(c,points,w,palette,idx,time){
   const left=[],right=[];
   for(let i=0;i<points.length;i++){
@@ -222,100 +199,58 @@ function pov_ribbon(c,points,w,palette,idx,time){
     const t=i/(points.length-1);
     // A soft folded ribbon gets thicker away from the twisted knot and
     // narrows very slightly on its free, rounded end.
-    const width=w*(.45+.55*Math.sin(t*Math.PI*.85))*(.94+.06*Math.sin(t*9+time*15+idx));
+    const fold=Math.sin(t*8-time*20+idx*1.7);
+    const width=w*(.44+.56*ramp(t*5))*(1-.42*t*t)*(.7+.3*fold*fold);
     left.push({x:points[i].x+nx*width*.5,y:points[i].y+ny*width*.5});
     right.push({x:points[i].x-nx*width*.5,y:points[i].y-ny*width*.5});
   }
   const root=points[0],tip=points[points.length-1];
   const fill=c.createLinearGradient(root.x,root.y,tip.x||root.x+.01,tip.y||root.y+.01);
-  fill.addColorStop(0,palette.dark);fill.addColorStop(.17,palette.mid);
-  fill.addColorStop(.64,palette.light);fill.addColorStop(1,palette.mid);
+  const glint=.38+.12*Math.sin(time*21-idx);
+  fill.addColorStop(0,palette.dark);fill.addColorStop(.14,palette.mid);
+  fill.addColorStop(glint,palette.light);fill.addColorStop(glint+.14,palette.mid);
+  fill.addColorStop(.78,palette.light);fill.addColorStop(1,palette.mid);
   c.beginPath();c.moveTo(left[0].x,left[0].y);
   for(let i=1;i<left.length;i++)c.lineTo(left[i].x,left[i].y);
   c.quadraticCurveTo(tip.x,tip.y,right[right.length-1].x,right[right.length-1].y);
   for(let i=right.length-2;i>=0;i--)c.lineTo(right[i].x,right[i].y);
   c.closePath();c.fillStyle=fill;c.fill();
-  c.strokeStyle=palette.dark;c.lineWidth=.57;c.stroke();
+  c.strokeStyle=palette.dark;c.lineWidth=.8;c.stroke();
+  // 受光面和背光面随沿带传播的扭转交替，保留侧缘厚度。
+  c.beginPath();c.moveTo(right[0].x,right[0].y);
+  for(let i=1;i<right.length;i++)c.lineTo(right[i].x,right[i].y);
+  for(let i=right.length-1;i>=0;i--){
+    const shade=.24+.18*Math.sin(i*.4-time*20+idx*1.7);
+    c.lineTo(pov_lerp(right[i].x,left[i].x,shade),pov_lerp(right[i].y,left[i].y,shade));
+  }
+  c.closePath();c.save();c.globalAlpha*=.35;c.fillStyle='#592b0f';c.fill();c.restore();
   // A fine luminous edge suggests soft woven textile instead of hard rope.
   c.beginPath();c.moveTo(left[2].x,left[2].y);
   for(let i=3;i<left.length-1;i++)c.lineTo(left[i].x,left[i].y);
   c.strokeStyle=palette.light;c.lineWidth=.75;c.stroke();
 }
-function pov_tasselDraw(c,hit,im,p,cfg,W,H,age,alpha=1){
-  const m=pov_META.tassel,{impact,duration}=pov_timing(hit,cfg,m);
-  const a=age-impact,handle=pov_tasselHandle(p),socket=handle.p;
-  const u=handle.u,v=handle.v,n=handle.n,nx=-v,ny=u;
-  const after=Math.max(0,a);
-  const preLeft=pov_clamp01(-a/impact);
-  const preBend=a<0?Math.sin(Math.PI*(1-preLeft))*
-      pov_smooth(pov_clamp01(-a/.085)):0;
-
-  // A moving grip creates a genuine shape delay along each flexible strip.
-  // Centre and outer strips catch up at different moments instead of
-  // looking like one rigid fan. The centre endpoint equals hit.x/y at impact.
-  c.save();c.globalAlpha*=alpha;
+function pov_tasselDraw(c,hit,im,p,impact){
+  // 先绘制握柄，带根扎在照片中木柄的圆孔上。
+  pov_renderPose(c,im,p,1);
+  const elapsed=hit.age-impact;
+  const near=pov_clamp01(1-Math.abs(elapsed-.01)/.078);
   for(let j=0;j<pov_tasselCloth.length;j++){
-    const q=pov_tasselCloth[j],points=[],phase=j*.77;
-    const lagTime=.058+q.delay*.62;
-    const old=pov_poseAt(hit,cfg,W,H,Math.max(0,age-lagTime));
-    let lx=old?old.qx-p.qx:0,ly=old?old.qy-p.qy:0;
-    const raw=Math.hypot(lx,ly)||1,cap=Math.min(1,94/raw);
-    lx*=cap;ly*=cap;
-    const lagGate=a<0?pov_smooth(pov_clamp01(-a/.040)):
-      pov_smooth(pov_clamp01(a/.040));
-    const lagPower=Math.min(1,raw/75);
-
-    // Stagger the cloth ends across the fruit's surface at its contact
-    // moment: the centre makes first contact exactly at the selected point.
-    const rel=a-q.delay;
-    const touch=rel<0?pov_smooth(pov_clamp01(1+rel/.042)):
-      1-pov_smooth(pov_clamp01(rel/.078));
-    const flare=a<0?.30+.70*pov_smooth(pov_clamp01(1+a/(impact*.46))):
-      1+.22*Math.exp(-after*12)*Math.sin(after*35+j*.35);
-    const settleStart=q.delay+.027,settleAge=Math.max(0,after-settleStart);
-    const endFade=1-pov_smooth(pov_clamp01((age-(duration-.085))/.085));
-    // At least two broad, naturally slowing return swings of the free ends.
-    // Their phase is slightly offset strip-by-strip, so the ribbons do not
-    // move as a glued bundle. Amplitude fades rather than flickering away.
-    const damping=Math.exp(-settleAge*5.6)*Math.min(1,settleAge/.020)*endFade;
-    const wave=Math.sin(settleAge*2*Math.PI/.128 - phase*.26)*damping;
-    const trailing=a<0?lagGate:Math.min(1,after/.042);
-    const endSwing=(a<0?preBend*9*Math.sin(phase+.65):
-      wave*33)*(1-touch*.78);
-
-    // Free tip follows the earlier grip movement, then attaches smoothly
-    // to a local point on the fruit for its brief cloth contact.
-    const freeX=socket.qx-u*n*q.length+nx*(q.fan*flare+endSwing)
-      +lx*lagGate*.80;
-    const freeY=socket.qy-v*n*q.length+ny*(q.fan*flare+endSwing)
-      +ly*lagGate*.80+12*lagPower*(1-touch);
-    const hitX=hit.x+nx*q.fan*.67+u*q.contactAlong;
-    const hitY=hit.y+ny*q.fan*.67+v*q.contactAlong;
-    const tipX=pov_lerp(freeX,hitX,touch);
-    const tipY=pov_lerp(freeY,hitY,touch);
-
-    // Flexible centreline: long smooth bow, then a second, smaller S-curve
-    // near the free end. Root remains fixed to the real handle's cotton cap.
-    const bowPre=preBend*(24+30*lagPower)*Math.sin(phase*.19+.9);
-    const bowAfter=wave*(42+4*Math.sin(phase));
-    const bow=(a<0?bowPre:bowAfter)*(1-touch*.63);
-    const skinBow=touch*(5+1.5*Math.abs(j-2));
-    const secondary=(a<0?preBend*12:wave*16)*(1-touch*.55);
-    const sag=(10+11*lagPower)*trailing*(1-touch*.9);
-    for(let i=0;i<=14;i++){
-      const t=i/14;
-      const arch=Math.sin(Math.PI*t),curl=Math.sin(2*Math.PI*t);
-      const b=(bow+skinBow)*arch+secondary*curl;
-      const side=b+Math.sin(phase+age*13+t*2)*1.7*arch;
-      points.push({x:pov_lerp(socket.qx,tipX,t)+nx*side,
-                   y:pov_lerp(socket.qy,tipY,t)+ny*side+sag*arch});
+    const q=pov_tasselCloth[j],points=tasselPoints(p,q,elapsed);
+    if(near>0){
+      c.save();c.globalAlpha*=near*.26;c.strokeStyle='#512208';c.lineWidth=q.width*.86;
+      const start=Math.floor(linkCount*.7);
+      c.beginPath();c.moveTo(points[start].x+2,points[start].y+4);
+      for(let i=start+1;i<=linkCount;i++)c.lineTo(points[i].x+2,points[i].y+4);
+      c.stroke();c.restore();
     }
-    pov_ribbon(c,points,q.width,q,j,age);
+    pov_ribbon(c,points,q.width,q,j,hit.age);
+  }
+  c.save();c.translate(p.qx,p.qy);c.rotate(p.angle);
+  for(let i=0;i<4;i++){
+    c.beginPath();c.ellipse(-i*2,0,2,7+i*.45,0,0,2*Math.PI);
+    c.fillStyle=i%2?'#d79747':'#8f5629';c.fill();
   }
   c.restore();
-  // Actual photographic grip is composited on top, hiding the procedural
-  // seams at its cotton attachment ring.
-  pov_renderPose(c,im,handle.p,alpha);
 }
 
 // The foreground uses four complete, real first-person photographic assets.
@@ -328,12 +263,12 @@ export function drawPOV(c,hit,art,cfg,W=390,H=660){
   const {impact}=pov_timing(hit,cfg,m);
   pov_contactShadow(c,hit,p,impact);
   if(hit.kind==='tassel'){
-    if(hit.age<impact&&hit.age>impact*.60){
-      const q=pov_poseAt(hit,cfg,W,H,hit.age-.014);
-      if(q&&Math.hypot(q.qx-p.qx,q.qy-p.qy)>10)
-        pov_tasselDraw(c,hit,im,q,cfg,W,H,hit.age-.014,.07);
-    }
-    pov_tasselDraw(c,hit,im,p,cfg,W,H,hit.age,1);return true;
+    // 以桃面命中点为缩放中心，握柄与五条鞭尾同比放大，落点保持不变。
+    c.save();
+    c.translate(hit.x,hit.y);c.scale(m.scale,m.scale);c.translate(-hit.x,-hit.y);
+    pov_tasselDraw(c,hit,im,p,impact);
+    c.restore();
+    return true;
   }
   if(hit.kind!=='finger'&&hit.age<impact){
     for(const [lag,alpha] of [[.014,.10]]){

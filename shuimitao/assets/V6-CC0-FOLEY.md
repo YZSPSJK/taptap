@@ -1,0 +1,15 @@
+# V6 水果/软物拟音补充素材
+
+五条均来自 **真实物品录音**，未使用人体受击录音、性相关素材、音乐或生成振荡器。素材页逐项核对为 Creative Commons 0，可改编、商用、随源码分发：[CC0 1.0 Universal](https://creativecommons.org/publicdomain/zero/1.0/)。下载原作者公开的 HQ MP3 试听副本，不须登录取得原始 WAV。原始公开副本与网页快照保存在 `source/`（项目集成仅需下方 5 个 MP3 与授权信息）。
+
+| 成品文件 | 实际素材及作者 | 剪切及说明 |
+|---|---|---|
+| `slap-1.mp3` | lolamadeus [Watermelon_Splat1](https://freesound.org/people/lolamadeus/sounds/159655/), OwlStorm [Fruit Impact 2](https://freesound.org/people/OwlStorm/sounds/209015/) | 真西瓜捏压拍击录音 0.14596s 起 + 苹果撞厨房台面 0.03741s 起；0.295s，脆湿果肉+干净软实的撞击 |
+| `slap-2.mp3` | lolamadeus [Watermelon_Splat3](https://freesound.org/people/lolamadeus/sounds/159663/), Koime Matsuchiya [Soft Impact – Pillow Hit](https://freesound.org/people/KoimeMatsuchiya/sounds/872227/) | 真西瓜 0.12594s 起 + 枕头拟音 0.08803s 起；0.310s，轻微果肉声+较柔的本体响 |
+| `slap-3.mp3` | lolamadeus [Watermelon_Splat5](https://freesound.org/people/lolamadeus/sounds/159661/), saturdaysoundguy [Medium Pillow Hit](https://freesound.org/people/saturdaysoundguy/sounds/388031/) | 真西瓜 0.24669s 起 + 木棒击枕头 0.38868s 起；0.330s，较重的软物拍击 |
+| `swish.mp3` | qubodup [Swosh / Whoosh / Air Cut](https://freesound.org/people/qubodup/sounds/60030/) | Zoom H2 录竹棒挥过空气，0.02955s 起、保留挥舞和瞬态，0.280s，建议接触前播放 |
+| `soft-thud.mp3` | Koime Matsuchiya [Soft Impact – Pillow Hit](https://freesound.org/people/KoimeMatsuchiya/sounds/872227/), OwlStorm [Fruit Impact 2](https://freesound.org/people/OwlStorm/sounds/209015/) | 实录枕头 0.088s 起 + 苹果 0.03744s 起，0.280s；未叠加湿果肉，适合轻拍 |
+
+所有音效 44.1kHz 立体声 MP3 128kbps；短渐入/渐出、温和高低通和峰值压缩、按 RMS 匹配三种 slap 的相对音量。可随机择一变体，仅在碰撞帧触发，防止连续打击显得重复。swish 不作为命中声音播放。单独使用时适度增益，避免多音轨叠加削波。
+
+验证：实际文件均通过 FFmpeg 解码，得到 0.280–0.330s 的单次短音效，未削波。原始来源网页及未修改公开音频副本均保留。此环境仍没有音频监听输入，无法承诺主观听感，需实机或耳机确认。
